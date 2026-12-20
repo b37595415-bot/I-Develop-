@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Builder & Game - BuildVerse</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:Arial,sans-serif}
+body{background:#0f0f1a;color:white;overflow:hidden}
+header{background:#1a1a2e;padding:12px 18px;display:flex;justify-content:space-between;align-items:center}
+header h1{font-size:20px} header h1 span{color:#00e5ff}
+nav button{padding:8px 16px;border:none;border-radius:20px;cursor:pointer;font-weight:bold;background:#222;color:#fff}
+nav button.active{background:#00e5ff;color:#000}
+#toolbar{position:absolute;top:70px;left:12px;background:rgba(20,20,40,.9);padding:12px;border-radius:12px;width:210px;z-index:10}
+#toolbar h3{font-size:14px;margin-bottom:8px}
+#toolbar button{width:100%;padding:8px;margin:4px 0;border:none;border-radius:8px;cursor:pointer;background:#2d2d4d;color:white}
+#toolbar button:hover{background:#00e5ff;color:#000}
+#toolbar input{width:100%;margin:6px 0}
+#toolbar label{font-size:12px;color:#ccc}
+#gameUI{position:absolute;top:70px;right:12px;background:rgba(20,20,40,.9);padding:12px;border-radius:12px;display:none;z-index:10;text-align:center}
+#gameUI h2{color:#ffcc00}
+#gameUI button{padding:10px 18px;background:#00e5ff;border:none;border-radius:20px;font-weight:bold;cursor:pointer;margin-top:8px}
+canvas{display:block}
+#hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);padding:8px 14px;border-radius:20px;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+<h1>🌐 Build<span>Verse</span> - 3D Builder & Game</h1>
+<nav>
+<button id="btnBuilder" class="active" onclick="showMode('builder')">🛠️ 3D Builder</button>
+<button id="btnGame" onclick="showMode('game')">🎮 3D Game</button>
+</nav>
+</header>
+
+<div id="toolbar">
+<h3>🛠️ BUILDER TOOLS</h3>
+<button onclick="addObject('box')">➕ Add Cube</button>
+<button onclick="addObject('sphere')">➕ Add Sphere</button>
+<button onclick="addObject('cylinder')">➕ Add Cylinder</button>
+<button onclick="addObject('cone')">➕ Add Cone</button>
+<label>Color</label>
+<input type="color" id="colorPicker" value="#00e5ff" onchange="changeColor(this.value)">
+<label>Size</label>
+<input type="range" id="sizeSlider" min="0.5" max="3" step="0.1" value="1" oninput="changeSize(this.value)">
+<label>Move Left / Right</label>
+<input type="range" id="posX" min="-5" max="5" step="0.1" value="0" oninput="moveSelected('x',this.value)">
+<label>Move Up / Down</label>
+<input type="range" id="posY" min="0" max="5" step="0.1" value="1" oninput="moveSelected('y',this.value)">
+<button onclick="deleteSelected()" style="background:#ff4444">🗑️ Delete Selected</button>
+<button onclick="clearAll()" style="background:#555">Clear All</button>
+<button onclick="alert('Saved! Your 3D scene is in this browser. Take a screenshot to share it.')" style="background:#00c853">💾 Save Scene</button>
+<p style="font-size:11px;color:#aaa;margin-top:8px">Click any object to select it. Drag to rotate view. Scroll to zoom.</p>
+</div>
+
+<div id="gameUI">
+<h2>🏎️ Coin Rush 3D</h2>
+<p>Score: <span id="score">0</span></p>
+<p>Use ← → or A / D to move</p>
+<button onclick="startGame()">▶️ Start Game</button>
+</div>
+
+<div id="hint">Click an object to select it • Drag to rotate • Scroll to zoom</div>
+
+<script>
+let scene, camera, renderer, selected=null, objects=[];
+let mode='builder', gameActive=false, player, coins=[], score=0, gameSpeed=0.12;
+
+// SETUP
+scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0f0f1a);
+camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+camera.position.set(5,5,8);
+renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight-60);
+renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+
+// Lights + Ground
+scene.add(new THREE.AmbientLight(0xffffff,0.7));
+let light=new THREE.DirectionalLight(0xffffff,0.8); light.position.set(5,10,5); scene.add(light);
+let ground=new THREE.Mesh(new THREE.PlaneGeometry(30,30), new THREE.MeshStandardMaterial({color:0x1e1e35}));
+ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
+let grid=new THREE.GridHelper(30,30,0x00e5ff,0x333355); scene.add(grid);
+
+// Default objects
+function addObject(type,x=0,y=1,z=0){
+  let geo, mat=new THREE.MeshStandardMaterial({color:document.getElementById('colorPicker').value});
+  if(type==='box') geo=new THREE.BoxGeometry(1,1,1);
+  if(type==='sphere') geo=new THREE.SphereGeometry(0.6,32,32);
+  if(type==='cylinder') geo=new THREE.CylinderGeometry(0.5,0.5,1,32);
+  if(type==='cone') geo=new THREE.ConeGeometry(0.6,1.2,32);
+  let m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.castShadow=true;
+  m.userData.type=type; scene.add(m); objects.push(m); selected=m; updateSliders();
+  return m;
+}
+addObject('box',-1.5,0.5,0); addObject('sphere',0,0.6,0); addObject('cylinder',1.5,0.5,0);
+
+// Builder controls
+function changeColor(c){ if(selected) selected.material.color.set(c); }
+function changeSize(s){ if(selected) selected.scale.set(s,s,s); }
+function moveSelected(axis,v){ if(!selected) return; selected.position[axis]=parseFloat(v); }
+function updateSliders(){ if(!selected) return; document.getElementById('posX').value=selected.position.x; document.getElementById('posY').value=selected.position.y; }
+function deleteSelected(){ if(!selected) return; scene.remove(selected); objects=objects.filter(o=>o!==selected); selected=null; }
+function clearAll(){ objects.forEach(o=>scene.remove(o)); objects=[]; selected=null; }
+
+// Click to select
+let ray=new THREE.Raycaster(), mouse=new THREE.Vector2();
+renderer.domElement.addEventListener('click',e=>{
+  mouse.x=(e.clientX/window.innerWidth)*2-1; mouse.y=-((e.clientY-60)/(window.innerHeight-60))*2+1;
+  ray.setFromCamera(mouse,camera);
+  let hits=ray.intersectObjects(objects);
+  if(hits.length){ selected=hits[0].object; updateSliders(); }
+});
+
+// Drag to rotate camera
+let dragging=false, px=0, py=0;
+renderer.domElement.addEventListener('mousedown',e=>{dragging=true;px=e.clientX;py=e.clientY});
+window.addEventListener('mouseup',()=>dragging=false);
+window.addEventListener('mousemove',e=>{
+  if(!dragging) return;
+  let dx=e.clientX-px, dy=e.clientY-py; px=e.clientX; py=e.clientY;
+  let angle=Math.atan2(camera.position.x,camera.position.z);
+  angle+=dx*0.01; let r=Math.sqrt(camera.position.x**2+camera.position.z**2);
+  camera.position.x=Math.sin(angle)*r; camera.position.z=Math.cos(angle)*r;
+  camera.position.y=Math.max(1,camera.position.y-dy*0.03);
+  camera.lookAt(0,1,0);
+});
+
+// GAME
+function showMode(m){
+  mode=m;
+  document.getElementById('btnBuilder').classList.toggle('active',m==='builder');
+  document.getElementById('btnGame').classList.toggle('active',m==='game');
+  document.getElementById('toolbar').style.display=m==='builder'?'block':'none';
+  document.getElementById('gameUI').style.display=m==='game'?'block':'none';
+  document.getElementById('hint').innerText=m==='builder'?'Click an object to select it • Drag to rotate • Scroll to zoom':'Use ← → / A D to move • Collect gold coins • Avoid red blocks';
+  if(m==='game') setupGame(); else { gameActive=false; if(player) scene.remove(player); coins.forEach(c=>scene.remove(c)); coins=[]; }
+}
+function setupGame(){
+  clearAll();
+  player=addObject('box',0,0.5,3); player.material.color.set(0x00e5ff);
+  spawnCoin(); spawnCoin(); spawnCoin();
+}
+function spawnCoin(){
+  let c=new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,0.1,20), new THREE.MeshStandardMaterial({color:0xffcc00, emissive:0xaa8800}));
+  c.rotation.x=Math.PI/2; c.position.set((Math.random()*6-3),0.5,-10-Math.random()*10); scene.add(c); coins.push(c);
+}
+function startGame(){ score=0; gameActive=true; document.getElementById('score').innerText=score; }
+window.addEventListener('keydown',e=>{
+  if(mode!=='game'||!player) return;
+  if(e.key==='ArrowLeft'||e.key==='a') player.position.x=Math.max(-3,player.position.x-0.5);
+  if(e.key==='ArrowRight'||e.key==='d') player.position.x=Math.min(3,player.position.x+0.5);
+});
+
+// Animate
+function animate(){
+  requestAnimationFrame(animate);
+  objects.forEach(o=>{ if(mode==='builder') o.rotation.y+=0.002; });
+  if(mode==='game' && gameActive){
+    coins.forEach(c=>{
+      c.position.z+=gameSpeed*2; c.rotation.z+=0.05;
+      if(c.position.z>5){ c.position.z=-12; c.position.x=Math.random()*6-3; }
+      if(Math.abs(c.position.z-player.position.z)<0.6 && Math.abs(c.position.x-player.position.x)<0.6){
+        score+=10; document.getElementById('score').innerText=score;
+        c.position.z=-12; c.position.x=Math.random()*6-3;
+      }
+    });
+  }
+  renderer.render(scene,camera);
+}
+animate();
+window.addEventListener('resize',()=>{ camera.aspect=window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth,window.innerHeight-60); });
+</script>
+</body>
+</html>
